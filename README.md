@@ -5,7 +5,7 @@
 <h1 align="center">Origin AtomicLyric</h1>
 
 <p align="center">
-  <strong>将歌词送进 Vivo OriginOS 原子岛。</strong>
+  <strong>将歌词送进 Vivo OriginOS 原子岛</strong>
 </p>
 
 <p align="center">
@@ -23,12 +23,12 @@
 
 ---
 
-Origin AtomicLyric 是面向 **vivo OriginOS 原子岛** 的 LSPosed 模块。它作为 **SuperLyric** 的接收端，通过 Binder 获取完整的歌曲与歌词信息，注入系统界面组件的原子岛模板中显示。
+Origin AtomicLyric 是面向 **vivo OriginOS 原子岛** 的 LSPosed 模块。它作为 **SuperLyric** 的接收端，通过 Binder 获取完整的歌曲与歌词信息，注入系统界面组件的原子岛模板中显示
 
-模块只作用于 `com.vivo.systemuiplugin`，不修改音乐应用本体，也不上传任何数据。
+模块只作用于 `com.vivo.systemuiplugin`，不修改音乐应用本体，也不上传任何数据
 
 > [!IMPORTANT]
-> 需要在 LSPosed 中同时启用 [SuperLyric](https://github.com/HChenX/SuperLyric)。Origin AtomicLyric 只负责接收和显示。
+> 需要在 LSPosed 中同时启用 [SuperLyric](https://github.com/HChenX/SuperLyric)。Origin AtomicLyric 只负责接收和显示
 
 <a id="preview"></a>
 ## 界面展示
@@ -37,7 +37,7 @@ Origin AtomicLyric 是面向 **vivo OriginOS 原子岛** 的 LSPosed 模块。�
   <a href="assets/screenshots/island.jpg"><img src="assets/screenshots/island.jpg" alt="原子岛歌词" width="100%" /></a>
 </p>
 <p align="center">
-  <sub><strong>原子岛</strong> · 左右歌词 · 标题与人声 · 摄像头避让</sub>
+  <sub><strong>原子岛</strong> · 左标题 右歌词 · 歌词展示 · 音乐波形(开/关)</sub>
 </p>
 
 <p align="center">
