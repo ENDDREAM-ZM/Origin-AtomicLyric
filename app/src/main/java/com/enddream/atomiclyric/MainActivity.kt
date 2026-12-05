@@ -129,6 +129,7 @@ import top.yukonga.miuix.kmp.theme.ThemeController
 import top.yukonga.miuix.kmp.window.WindowDialog
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.enddream.atomiclyric.glass.FloatingBottomBar
 import com.enddream.atomiclyric.glass.FloatingBottomBarItem
@@ -1364,7 +1365,8 @@ private fun RestartSheet(context: Context, onDismiss: () -> Unit) {
                 "使用重启需授予ROOT权限",
                 fontSize = 12.sp,
                 color = Color(0xFFE53935),
-                modifier = Modifier.padding(vertical = 8.dp),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             )
             SwitchPreference(plugin, { plugin = it }, title = "原子岛进程")
             SwitchPreference(music, { music = it }, title = "音乐 APP")
@@ -1373,7 +1375,7 @@ private fun RestartSheet(context: Context, onDismiss: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Button(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-                    Text("取消", Modifier.fillMaxWidth(), fontSize = 15.sp)
+                    Text("取消", Modifier.fillMaxWidth(), fontSize = 15.sp, textAlign = TextAlign.Center)
                 }
                 Button(
                     onClick = {
@@ -1389,7 +1391,7 @@ private fun RestartSheet(context: Context, onDismiss: () -> Unit) {
                     },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("确认", Modifier.fillMaxWidth(), fontSize = 15.sp)
+                    Text("确认", Modifier.fillMaxWidth(), fontSize = 15.sp, textAlign = TextAlign.Center)
                 }
             }
         }
