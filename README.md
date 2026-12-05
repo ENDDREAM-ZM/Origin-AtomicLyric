@@ -88,6 +88,17 @@ gradle assembleRelease
 
 产物位于 `app/build/outputs/apk/release/app-release.apk`。
 
+release 使用仓库根目录的 `keystore.properties` 签名（v3 only）：
+
+```properties
+storeFile=/path/to/keystore.jks
+storePassword=…
+keyAlias=…
+keyPassword=…
+```
+
+缺少该文件时回退为 debug 签名。
+
 ## 致谢与许可证
 
 - [libxposed](https://github.com/libxposed/api)：模块 API 与框架服务
