@@ -192,6 +192,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         UiPrefs.init(this)
+        CfgStore.init(this)
         Logx.initApp(this)
         if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -656,8 +657,8 @@ private fun IslandPage(ui: UiState, onOpen: (String) -> Unit) {
     val cr = context.contentResolver
     fun putQ(key: String, value: Int) {
         try {
-            Settings.Global.putInt(cr, key, value)
-            Settings.Global.putInt(cr, Config.KEY_MODE_VER, 2)
+            putCfg(cr, key, value)
+            putCfg(cr, Config.KEY_MODE_VER, 2)
         } catch (_: Throwable) {
         }
     }
@@ -707,8 +708,8 @@ private fun IslandSubPage(ui: UiState) {
     var dialog by remember { mutableIntStateOf(0) }
     fun put(key: String, value: Int) {
         try {
-            Settings.Global.putInt(cr, key, value)
-            Settings.Global.putInt(cr, Config.KEY_MODE_VER, 2)
+            putCfg(cr, key, value)
+            putCfg(cr, Config.KEY_MODE_VER, 2)
         } catch (_: Throwable) {
         }
         ui.bump()
@@ -756,7 +757,7 @@ private fun StyleSubPage(ui: UiState) {
     val cr = LocalContext.current.contentResolver
     fun put(key: String, value: Int) {
         try {
-            Settings.Global.putInt(cr, key, value)
+            putCfg(cr, key, value)
         } catch (_: Throwable) {
         }
         ui.bump()
@@ -771,7 +772,7 @@ private fun StyleSubPage(ui: UiState) {
                 steps = 8,
                 defaultValue = 9f,
                 format = { it.toInt().toString() + "dp" },
-            ) { Settings.Global.putInt(cr, Config.KEY_FONT, it.toInt()) }
+            ) { putCfg(cr, Config.KEY_FONT, it.toInt()) }
             SliderRow(
                 title = "多行模式文字大小比例",
                 value = Config.scalePct().toFloat(),
@@ -779,7 +780,7 @@ private fun StyleSubPage(ui: UiState) {
                 steps = 49,
                 defaultValue = 80f,
                 format = { it.toInt().toString() + "%" },
-            ) { Settings.Global.putInt(cr, Config.KEY_SCALE, it.toInt()) }
+            ) { putCfg(cr, Config.KEY_SCALE, it.toInt()) }
             SwitchPreference(
                 checked = Config.color() == 1,
                 onCheckedChange = { put(Config.KEY_COLOR, if (it) 1 else 0) },
@@ -804,7 +805,7 @@ private fun StyleSubPage(ui: UiState) {
                         else -> "跟随系统"
                     }
                 },
-            ) { Settings.Global.putInt(cr, Config.KEY_WEIGHT, it.toInt()) }
+            ) { putCfg(cr, Config.KEY_WEIGHT, it.toInt()) }
         }
     }
 }
@@ -814,7 +815,7 @@ private fun ScrollSubPage(ui: UiState) {
     val cr = LocalContext.current.contentResolver
     fun put(key: String, value: Int) {
         try {
-            Settings.Global.putInt(cr, key, value)
+            putCfg(cr, key, value)
         } catch (_: Throwable) {
         }
         ui.bump()
@@ -835,7 +836,7 @@ private fun ScrollSubPage(ui: UiState) {
                 steps = 110,
                 defaultValue = 30f,
                 format = { it.toInt().toString() },
-            ) { Settings.Global.putInt(cr, Config.KEY_SPEED, it.toInt()) }
+            ) { putCfg(cr, Config.KEY_SPEED, it.toInt()) }
             SliderRow(
                 title = "初始滚动延迟",
                 value = Config.delayMs().toFloat(),
@@ -843,7 +844,7 @@ private fun ScrollSubPage(ui: UiState) {
                 steps = 50,
                 defaultValue = 1500f,
                 format = { it.toInt().toString() + "ms" },
-            ) { Settings.Global.putInt(cr, Config.KEY_DELAY, it.toInt()) }
+            ) { putCfg(cr, Config.KEY_DELAY, it.toInt()) }
             SwitchPreference(
                 checked = Config.loop(),
                 onCheckedChange = { put(Config.KEY_LOOP, if (it) 1 else 0) },
@@ -856,7 +857,7 @@ private fun ScrollSubPage(ui: UiState) {
                 steps = 50,
                 defaultValue = 1000f,
                 format = { it.toInt().toString() + "ms" },
-            ) { Settings.Global.putInt(cr, Config.KEY_LOOP_GAP, it.toInt()) }
+            ) { putCfg(cr, Config.KEY_LOOP_GAP, it.toInt()) }
             SwitchPreference(
                 checked = Config.stopAtEnd(),
                 onCheckedChange = { put(Config.KEY_STOP_END, if (it) 1 else 0) },
@@ -878,7 +879,7 @@ private fun AnimSubPage(ui: UiState) {
                         .fillMaxWidth()
                         .clickable {
                             try {
-                                Settings.Global.putInt(cr, Config.KEY_ANIM, i)
+                                putCfg(cr, Config.KEY_ANIM, i)
                             } catch (_: Throwable) {
                             }
                             ui.bump()
@@ -1035,7 +1036,7 @@ private fun toast(context: Context, message: String) {
 
 private fun setLogLevel(context: Context, level: Int) {
     try {
-        Settings.Global.putInt(context.contentResolver, Config.KEY_LOG_LEVEL, level)
+        putCfg(context.contentResolver, Config.KEY_LOG_LEVEL, level)
     } catch (_: Throwable) {
     }
 }
@@ -1360,13 +1361,13 @@ private fun RestartSheet(context: Context, onDismiss: () -> Unit) {
     WindowDialog(show = true, title = "重启", onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(
-                "重启后新设置立即生效。",
+                "使用重启需授予ROOT权限",
                 fontSize = 12.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = Color(0xFFE53935),
                 modifier = Modifier.padding(vertical = 8.dp),
             )
-            SwitchPreference(plugin, { plugin = it }, title = "原子岛组件")
-            SwitchPreference(music, { music = it }, title = "音乐 App")
+            SwitchPreference(plugin, { plugin = it }, title = "原子岛进程")
+            SwitchPreference(music, { music = it }, title = "音乐 APP")
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1378,7 +1379,7 @@ private fun RestartSheet(context: Context, onDismiss: () -> Unit) {
                     onClick = {
                         onDismiss()
                         Thread {
-                            if (plugin) RestartHelper.restartPackage("com.vivo.systemuiplugin")
+                            if (plugin) RestartHelper.restartIsland()
                             if (music) {
                                 RestartHelper.installedMusicApps(context).forEach {
                                     RestartHelper.restartPackage(it.split("|")[0])
@@ -1752,6 +1753,8 @@ private object XposedStatus {
         }
     }
 
+    fun current(): XposedService? = service
+
     fun isActive(): Boolean {
         val svc = service ?: return false
         return try {
@@ -1837,4 +1840,68 @@ private fun versionName(context: Context): String = try {
     context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
 } catch (_: Throwable) {
     "?"
+}
+
+private object CfgStore {
+    private const val GROUP = "atomiclyric"
+    private val dir = java.io.File("/sdcard/Android/data/com.enddream.atomiclyric/files")
+    private var prefs: android.content.SharedPreferences? = null
+
+    fun init(context: Context) {
+        if (prefs != null) {
+            return
+        }
+        prefs = context.getSharedPreferences(GROUP, Context.MODE_PRIVATE)
+        Config.setSource(Config.Source { key, def -> get(key, def) })
+    }
+
+    fun get(key: String, def: Int): Int = try {
+        prefs?.getInt(key, def) ?: def
+    } catch (_: Throwable) {
+        def
+    }
+
+    @Synchronized
+    fun save(key: String, value: Int, cr: android.content.ContentResolver? = null) {
+        try {
+            prefs?.edit()?.putInt(key, value)?.apply()
+        } catch (_: Throwable) {
+        }
+        if (cr != null) {
+            try {
+                Settings.Global.putInt(cr, key, value)
+            } catch (_: Throwable) {
+            }
+        }
+        try {
+            XposedStatus.ensureRegistered()
+            XposedStatus.current()?.getRemotePreferences(GROUP)?.edit()?.putInt(key, value)?.apply()
+        } catch (_: Throwable) {
+        }
+        writeFile(key, value)
+    }
+
+    private fun writeFile(key: String, value: Int) {
+        try {
+            if (!dir.exists()) dir.mkdirs()
+            val f = java.io.File(dir, "cfg.txt")
+            val map = LinkedHashMap<String, Int>()
+            if (f.exists()) {
+                f.readText().lineSequence().forEach { line ->
+                    val i = line.indexOf('=')
+                    if (i > 0) {
+                        line.substring(i + 1).trim().toIntOrNull()?.let { map[line.substring(0, i).trim()] = it }
+                    }
+                }
+            }
+            map[key] = value
+            f.writeText(map.entries.joinToString("\n") { it.key + "=" + it.value } + "\n")
+        } catch (_: Throwable) {
+        }
+    }
+}
+
+private fun putCfg(cr: android.content.ContentResolver, key: String, value: Int) {
+    CfgStore.save(key, value, cr)
+    CfgStore.save(Config.KEY_MODE_VER, 2, cr)
 }

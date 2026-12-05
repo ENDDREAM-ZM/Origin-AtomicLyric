@@ -59,11 +59,100 @@ public final class Config {
     private static final java.util.concurrent.ConcurrentHashMap<String, long[]> CACHE =
             new java.util.concurrent.ConcurrentHashMap<>();
 
+    private static final String CFG_DIR = "/sdcard/Android/data/com.enddream.atomiclyric/files";
+
+    private static volatile java.util.Map<String, Integer> FILE_CFG;
+    private static volatile long FILE_AT = -1L;
+    private static volatile long FILE_CHECK;
+
+    private static java.util.Map<String, Integer> fileCfg() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (FILE_CFG != null && now - FILE_CHECK < 1000L) {
+            return FILE_CFG;
+        }
+        FILE_CHECK = now;
+        java.io.File f = new java.io.File(CFG_DIR, "cfg.txt");
+        long t = f.exists() ? f.lastModified() : 0L;
+        if (FILE_CFG != null && t == FILE_AT) {
+            return FILE_CFG;
+        }
+        java.util.Map<String, Integer> m = new java.util.HashMap<>();
+        try {
+            if (t > 0) {
+                byte[] buf = new byte[(int) Math.min(f.length(), 32768L)];
+                java.io.FileInputStream in = new java.io.FileInputStream(f);
+                int off = 0;
+                while (off < buf.length) {
+                    int n = in.read(buf, off, buf.length - off);
+                    if (n <= 0) {
+                        break;
+                    }
+                    off += n;
+                }
+                in.close();
+                for (String line : new String(buf, 0, off, java.nio.charset.StandardCharsets.UTF_8).split("\r?\n")) {
+                    int i = line.indexOf('=');
+                    if (i <= 0) {
+                        continue;
+                    }
+                    try {
+                        m.put(line.substring(0, i).trim(), Integer.parseInt(line.substring(i + 1).trim()));
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        FILE_CFG = m;
+        FILE_AT = t;
+        return m;
+    }
+
+    public interface Source {
+        int getInt(String key, int def);
+    }
+
+    private static volatile Source sSource;
+    private static volatile android.content.SharedPreferences REMOTE;
+
+    public static void setSource(Source s) {
+        sSource = s;
+        CACHE.clear();
+    }
+
+    public static void setRemote(android.content.SharedPreferences p) {
+        REMOTE = p;
+        CACHE.clear();
+    }
+
     public static int getInt(String key, int def) {
+        Source s = sSource;
+        if (s != null) {
+            try {
+                return s.getInt(key, def);
+            } catch (Throwable ignored) {
+            }
+        }
         long now = android.os.SystemClock.elapsedRealtime();
         long[] hit = CACHE.get(key);
         if (hit != null && now - hit[1] < 1500L) {
             return (int) hit[0];
+        }
+        android.content.SharedPreferences rp = REMOTE;
+        if (rp != null) {
+            try {
+                int v = rp.getInt(key, Integer.MIN_VALUE);
+                if (v != Integer.MIN_VALUE) {
+                    CACHE.put(key, new long[]{v, now});
+                    return v;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        Integer file = fileCfg().get(key);
+        if (file != null) {
+            CACHE.put(key, new long[]{file, now});
+            return file;
         }
         ContentResolver cr = resolver();
         if (cr == null) {

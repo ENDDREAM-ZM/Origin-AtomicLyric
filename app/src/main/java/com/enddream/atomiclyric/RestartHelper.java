@@ -19,6 +19,15 @@ public final class RestartHelper {
         return exec("id") .contains("uid=0");
     }
 
+    public static final String ISLAND = "com.android.systemui:island";
+
+    public static String restartIsland() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(exec("pkill -f " + ISLAND));
+        sb.append(exec("pkill -f com.vivo.systemuiplugin"));
+        return sb.toString().trim();
+    }
+
     public static String restartSystemUi() {
         StringBuilder sb = new StringBuilder();
         sb.append(exec("pkill -f com.vivo.systemuiplugin"));
