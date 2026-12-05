@@ -3,6 +3,13 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 
+def releaseKeystore = new Properties()
+def releaseKeystoreFile = rootProject.file('keystore.properties')
+if (releaseKeystoreFile.exists()) {
+    releaseKeystoreFile.withInputStream { releaseKeystore.load(it) }
+}
+def hasReleaseKeystore = releaseKeystore.getProperty('storeFile') != null
+
 android {
     namespace 'com.enddream.atomiclyric'
     compileSdk 37
@@ -19,6 +26,26 @@ android {
         }
     }
 
+    signingConfigs {
+        debug {
+            enableV1Signing true
+            enableV2Signing true
+            enableV3Signing true
+        }
+
+        release {
+            if (hasReleaseKeystore) {
+                storeFile rootProject.file(releaseKeystore.getProperty('storeFile'))
+                storePassword releaseKeystore.getProperty('storePassword')
+                keyAlias releaseKeystore.getProperty('keyAlias')
+                keyPassword releaseKeystore.getProperty('keyPassword')
+                enableV1Signing false
+                enableV2Signing false
+                enableV3Signing true
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix '.debug'
@@ -29,7 +56,7 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.debug
+            signingConfig hasReleaseKeystore ? signingConfigs.release : signingConfigs.debug
         }
     }
 
@@ -41,14 +68,6 @@ android {
     buildFeatures {
         compose true
         buildConfig true
-    }
-
-    signingConfigs {
-        debug {
-            enableV1Signing true
-            enableV2Signing true
-            enableV3Signing true
-        }
     }
 
     packaging {

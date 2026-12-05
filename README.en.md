@@ -88,6 +88,17 @@ gradle assembleRelease
 
 The APK is written to `app/build/outputs/apk/release/app-release.apk`.
 
+Release builds are signed (v3 only) with the keystore described in `keystore.properties` at the repository root:
+
+```properties
+storeFile=/path/to/keystore.jks
+storePassword=…
+keyAlias=…
+keyPassword=…
+```
+
+Without that file the release build falls back to the debug signature.
+
 ## Credits and license
 
 - [libxposed](https://github.com/libxposed/api) — module API and framework service
