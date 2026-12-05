@@ -10,6 +10,11 @@ public class ModuleEntry extends XposedModule {
     public void onModuleLoaded(XposedModuleInterface.ModuleLoadedParam param) {
         PROCESS = param.getProcessName();
         Logx.initModule(this);
+        try {
+            Config.setRemote(getRemotePreferences("atomiclyric"));
+        } catch (Throwable t) {
+            Logx.w("remote preferences unavailable " + t);
+        }
         Logx.i("module loaded process=" + param.getProcessName()
                 + " api=" + getApiVersion()
                 + " framework=" + getFrameworkName() + " " + getFrameworkVersion());
