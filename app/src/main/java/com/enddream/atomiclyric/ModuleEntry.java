@@ -1,0 +1,65 @@
+package com.enddream.atomiclyric;
+
+import io.github.libxposed.api.XposedModule;
+import io.github.libxposed.api.XposedModuleInterface;
+
+public class ModuleEntry extends XposedModule {
+    private static volatile String PROCESS = "";
+
+    @Override
+    public void onModuleLoaded(XposedModuleInterface.ModuleLoadedParam param) {
+        PROCESS = param.getProcessName();
+        Logx.initModule(this);
+        Logx.i("module loaded process=" + param.getProcessName()
+                + " api=" + getApiVersion()
+                + " framework=" + getFrameworkName() + " " + getFrameworkVersion());
+        Logx.flush();
+    }
+
+    @Override
+    public void onPackageLoaded(XposedModuleInterface.PackageLoadedParam param) {
+        Logx.initModule(this);
+        install(param.getPackageName(), param.getDefaultClassLoader());
+    }
+
+    @Override
+    public void onPackageReady(XposedModuleInterface.PackageReadyParam param) {
+        Logx.initModule(this);
+        install(param.getPackageName(), param.getClassLoader());
+    }
+
+    private static String processName() {
+        String p = PROCESS;
+        if (p == null || p.isEmpty()) {
+            try {
+                Object v = Class.forName("android.app.ActivityThread")
+                        .getMethod("currentProcessName")
+                        .invoke(null);
+                p = v instanceof String ? (String) v : "";
+            } catch (Throwable ignored) {
+                p = "";
+            }
+        }
+        return p == null ? "" : p;
+    }
+
+    private void install(String pkg, ClassLoader cl) {
+        try {
+            if ("com.vivo.systemuiplugin".equals(pkg)) {
+                if (!processName().endsWith(":island")) {
+                    Logx.i("skip non-island process " + processName());
+                    Logx.flush();
+                    return;
+                }
+                Logx.setChannel("i");
+                IslandProcessHooks.install(this, cl);
+            } else if ("com.vivo.musicwidgetmix".equals(pkg)) {
+                Logx.setChannel("w");
+                WidgetLrc.install(this, cl);
+            }
+        } catch (Throwable t) {
+            Logx.e("install failed " + pkg, t);
+        }
+        Logx.flush();
+    }
+}

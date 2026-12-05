@@ -1,0 +1,819 @@
+package com.enddream.atomiclyric;
+
+import android.content.Context;
+import android.content.res.Resources;
+import android.graphics.Typeface;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.PlaybackState;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.util.TypedValue;
+import android.graphics.Rect;
+import android.view.DisplayCutout;
+import android.view.Gravity;
+import android.view.WindowInsets;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.Map;
+import java.util.WeakHashMap;
+
+import io.github.libxposed.api.XposedModule;
+
+public final class IslandProcessHooks {
+    private static final String WALKMAN = "BUSINESS_WALKMAN";
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final Map<ViewGroup, Slot> LEFT = new WeakHashMap<>();
+    private static final Map<ViewGroup, Slot> RIGHT = new WeakHashMap<>();
+    private static final Map<View, Integer> HIDDEN = new WeakHashMap<>();
+
+    private static boolean installed;
+    private static volatile XposedModule MODULE;
+    private static volatile MediaController controller;
+    private static volatile long lastPosLog;
+    private static volatile long lrcStamp = -1L;
+
+    private static final class Slot {
+        final LinearLayout box;
+        final TextView top;
+        final TextView bottom;
+        int width;
+
+        Slot(LinearLayout box, TextView top, TextView bottom) {
+            this.box = box;
+            this.top = top;
+            this.bottom = bottom;
+        }
+    }
+
+    private IslandProcessHooks() {
+    }
+
+    static synchronized void install(XposedModule m, ClassLoader cl) {
+        if (installed) {
+            return;
+        }
+        installed = true;
+        MODULE = m;
+        Logx.i("installing island process hooks");
+        hookMedia(m, cl);
+        hookWidth(m, cl);
+        hookTemplate(m, cl, "com.vivo.island.template.AtomMainIslandLeftTemplate", true);
+        hookTemplate(m, cl, "com.vivo.island.template.AtomMainIslandRightTemplate", false);
+        SuperLyricSource.install();
+        MAIN.postDelayed(IslandProcessHooks::tick, 500);
+    }
+
+    private static void hookMedia(XposedModule m, ClassLoader cl) {
+        try {
+            Class<?> mc = Class.forName("android.media.session.MediaController", false, cl);
+            Method getMetadata = mc.getDeclaredMethod("getMetadata");
+            m.hook(getMetadata).intercept(chain -> {
+                Object r = chain.proceed();
+                try {
+                    Object self = chain.getThisObject();
+                    if (self instanceof MediaController) {
+                        adopt((MediaController) self);
+                    }
+                    if (r instanceof MediaMetadata) {
+                        onMetadata((MediaMetadata) r);
+                    }
+                } catch (Throwable t) {
+                    Logx.e("island metadata", t);
+                }
+                return r;
+            });
+            Method getState = mc.getDeclaredMethod("getPlaybackState");
+            m.hook(getState).intercept(chain -> {
+                Object r = chain.proceed();
+                if (r instanceof PlaybackState) {
+                    NowPlaying.state((PlaybackState) r);
+                }
+                return r;
+            });
+            Logx.i("island media hooks ok");
+        } catch (Throwable t) {
+            Logx.e("island media hooks failed", t);
+        }
+    }
+
+    private static void adopt(MediaController c) {
+        if (c == controller) {
+            return;
+        }
+        controller = c;
+        try {
+            c.registerCallback(new MediaController.Callback() {
+                @Override
+                public void onMetadataChanged(MediaMetadata md) {
+                    onMetadata(md);
+                }
+
+                @Override
+                public void onPlaybackStateChanged(PlaybackState ps) {
+                    NowPlaying.state(ps);
+                }
+
+                @Override
+                public void onSessionDestroyed() {
+                    controller = null;
+                }
+            }, MAIN);
+        } catch (Throwable t) {
+            Logx.e("island callback failed", t);
+        }
+    }
+
+    private static void onMetadata(MediaMetadata md) {
+        if (md == null) {
+            return;
+        }
+        NowPlaying.metadata(md, controller == null ? null : controller.getPackageName());
+    }
+
+    private static void hookWidth(XposedModule m, ClassLoader cl) {
+        try {
+            Class<?> ccv = Class.forName("com.vivo.island.view.CapsuleContentView", false, cl);
+            Method sm = ccv.getDeclaredMethod("setMaxSize", int.class, int.class);
+            m.hook(sm).intercept(chain -> {
+                int px = widthPx();
+                if (px <= 0) {
+                    return chain.proceed();
+                }
+                Object[] a = chain.getArgs().toArray();
+                int w = ((Integer) a[1]).intValue();
+                if (w > 0 && w != Integer.MAX_VALUE && w < px) {
+                    a[1] = px;
+                }
+                return chain.proceed(a);
+            });
+            Logx.i("width hook ok");
+        } catch (Throwable t) {
+            Logx.w("width hook absent " + t);
+        }
+    }
+
+    private static void hookTemplate(XposedModule m, ClassLoader cl, String cls, boolean left) {
+        boolean inflate = false;
+        try {
+            Class<?> tpl = Class.forName(cls, false, cl);
+            Method fi = tpl.getDeclaredMethod("onFinishInflate");
+            m.hook(fi).intercept(chain -> {
+                Object r = chain.proceed();
+                tryInject(chain.getThisObject(), left);
+                return r;
+            });
+            inflate = true;
+        } catch (Throwable t) {
+            Logx.w("inflate hook absent " + cls + " " + t);
+        }
+        boolean update = false;
+        try {
+            Class<?> tpl = Class.forName(cls, false, cl);
+            Class<?> bean = Class.forName("com.vivo.island.data.AtomIslandsBean", false, cl);
+            Method uv = tpl.getDeclaredMethod("updateView", bean);
+            m.hook(uv).intercept(chain -> {
+                Object r = chain.proceed();
+                tryInject(chain.getThisObject(), left);
+                return r;
+            });
+            update = true;
+        } catch (Throwable t) {
+            Logx.w("updateView hook absent " + cls + " " + t);
+        }
+        Logx.i("template hook " + (left ? "left" : "right")
+                + " inflate=" + inflate + " update=" + update);
+    }
+
+    private static void tryInject(Object self, boolean left) {
+        try {
+            if (self instanceof ViewGroup) {
+                inject((ViewGroup) self, left);
+            }
+        } catch (Throwable t) {
+            Logx.e("inject failed", t);
+        }
+    }
+
+    private static void inject(ViewGroup g, boolean left) {
+        Map<ViewGroup, Slot> map = left ? LEFT : RIGHT;
+        if (map.containsKey(g)) {
+            return;
+        }
+        Context ctx = g.getContext();
+        if (ctx == null || !(g instanceof LinearLayout)) {
+            return;
+        }
+        try {
+            LinearLayout box = new LinearLayout(ctx);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setGravity(Gravity.CENTER_VERTICAL);
+            box.setVisibility(View.GONE);
+            TextView top = makeText(ctx);
+            TextView bottom = makeText(ctx);
+            box.addView(top, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.topMargin = dp(ctx, 1);
+            box.addView(bottom, blp);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            rlp.gravity = Gravity.CENTER_VERTICAL;
+            rlp.leftMargin = dp(ctx, 4);
+            rlp.rightMargin = dp(ctx, 6);
+            g.addView(box, rlp);
+            map.put(g, new Slot(box, top, bottom));
+            Logx.i("inject text into " + g.getClass().getSimpleName() + (left ? " left" : " right"));
+        } catch (Throwable t) {
+            Logx.e("inject text", t);
+        }
+    }
+
+    private static TextView makeText(Context ctx) {
+        TextView tv = new TextView(ctx);
+        tv.setTextColor(0xFFFFFFFF);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, Config.fontDp());
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tv.setIncludeFontPadding(false);
+        tv.setSingleLine(true);
+        tv.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        tv.setVisibility(View.GONE);
+        return tv;
+    }
+
+    private static void fitText(TextView tv, int avail) {
+        if (tv.getWidth() > 0) {
+            avail = tv.getWidth();
+        }
+        if (avail <= 0) {
+            return;
+        }
+        CharSequence cs = tv.getText();
+        if (cs == null || cs.length() == 0) {
+            return;
+        }
+        float density = tv.getResources().getDisplayMetrics().density;
+        float min = 6f * density;
+        float size = tv.getTextSize();
+        for (int i = 0; i < 40 && size > min; i++) {
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
+            if (tv.getPaint().measureText(cs.toString()) <= avail) {
+                return;
+            }
+            size -= density * 0.5f;
+        }
+    }
+
+    private static void styleText(TextView tv, float sizeDp, boolean marquee) {
+        int w = Config.weight();
+        int style = Config.italic() ? Typeface.ITALIC : Typeface.NORMAL;
+        String family = w == 2 ? "sans-serif-black" : w == 1 ? "sans-serif-medium" : "sans-serif";
+        Typeface tf = Typeface.create(family, style);
+        if (!tf.equals(tv.getTypeface())) {
+            tv.setTypeface(tf);
+        }
+        int color = Config.color() == 1 ? 0xFFD0D0D0 : 0xFFFFFFFF;
+        if (tv.getCurrentTextColor() != color) {
+            tv.setTextColor(color);
+        }
+        float px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, sizeDp,
+                tv.getResources().getDisplayMetrics());
+        if (Math.abs(tv.getTextSize() - px) > 0.5f) {
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, sizeDp);
+        }
+        if (marquee) {
+            if (tv.getEllipsize() != TextUtils.TruncateAt.MARQUEE) {
+                tv.setEllipsize(TextUtils.TruncateAt.MARQUEE);
+                tv.setMarqueeRepeatLimit(-1);
+                tv.setHorizontallyScrolling(true);
+                tv.setText(tv.getText());
+            }
+            if (!tv.isSelected()) {
+                tv.setSelected(true);
+            }
+        } else {
+            if (tv.getEllipsize() != TextUtils.TruncateAt.END) {
+                tv.setEllipsize(null);
+                tv.setHorizontallyScrolling(false);
+                tv.setSelected(false);
+                tv.setText(tv.getText());
+            }
+        }
+    }
+
+    private static int dp(Context ctx, int v) {
+        return Math.round(v * ctx.getResources().getDisplayMetrics().density);
+    }
+
+    private static String beanKeyOf(ViewGroup g) {
+        try {
+            Field f = null;
+            Class<?> c = g.getClass();
+            while (c != null && f == null) {
+                try {
+                    f = c.getDeclaredField("mAtomIslandMainBean");
+                } catch (Throwable ignored) {
+                }
+                c = c.getSuperclass();
+            }
+            if (f == null) {
+                return "";
+            }
+            f.setAccessible(true);
+            Object bean = f.get(g);
+            if (bean == null) {
+                return "";
+            }
+            Object k = bean.getClass().getMethod("getBusinessKey").invoke(bean);
+            return k == null ? "" : k.toString();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private static String join(String a, String b, String sep) {
+        if (a == null) {
+            a = "";
+        }
+        if (b == null) {
+            b = "";
+        }
+        if (a.isEmpty()) {
+            return b;
+        }
+        if (b.isEmpty()) {
+            return a;
+        }
+        return a + sep + b;
+    }
+
+    private static String[] texts(int mode, String title, String artist, String album,
+                                  String line, String next) {
+        switch (mode) {
+            case 1:
+                return new String[]{title, ""};
+            case 2:
+                return new String[]{artist, ""};
+            case 3:
+                return new String[]{album, ""};
+            case 4:
+                return new String[]{join(title, artist, " - "), ""};
+            case 5:
+                return new String[]{title, artist};
+            case 6:
+                return new String[]{title, join(artist, album, " - ")};
+            case 7:
+                String main = line;
+                if (main.isEmpty()) {
+                    main = artist;
+                }
+                if (main.isEmpty()) {
+                    main = title;
+                }
+                if (Config.nextLine() && !next.isEmpty()) {
+                    return new String[]{main, next};
+                }
+                return new String[]{main, ""};
+            default:
+                return new String[]{"", ""};
+        }
+    }
+
+    private static boolean walkmanOf(ViewGroup g) {
+        return WALKMAN.equals(beanKeyOf(g));
+    }
+
+    private static void refresh() {
+        String title = songTitle();
+        String artist = songArtist();
+        String album = NowPlaying.album == null ? "" : NowPlaying.album;
+        String line = currentLine();
+        String next = nextLine();
+        boolean on = Config.enabled() && (!line.isEmpty() || !title.isEmpty());
+        String[] l;
+        if (Config.mode() == 1) {
+            l = new String[]{line, next};
+        } else {
+            l = texts(Config.leftMode(), title, artist, album, line, next);
+        }
+        String[] r = texts(Config.rightMode(), title, artist, album, line, next);
+        apply(LEFT, l[0], l[1], on, true);
+        apply(RIGHT, r[0], r[1], on, false);
+        long now = System.currentTimeMillis();
+        if (now - lastPosLog > 5000L) {
+            lastPosLog = now;
+            Logx.d("pos line=" + shortOf(line) + " next=" + shortOf(next)
+                    + " title=" + shortOf(title) + " on=" + on
+                    + " l=" + LEFT.size() + " r=" + RIGHT.size());
+        }
+    }
+
+    private static void apply(Map<ViewGroup, Slot> map, String top, String bottom, boolean on, boolean fit) {
+        for (Map.Entry<ViewGroup, Slot> e : map.entrySet()) {
+            ViewGroup g = e.getKey();
+            Slot s = e.getValue();
+            if (g == null || s == null) {
+                continue;
+            }
+            try {
+                boolean show = on && walkmanOf(g) && !(top.isEmpty() && bottom.isEmpty());
+                if (!show) {
+                    if (s.box.getVisibility() != View.GONE) {
+                        s.box.setVisibility(View.GONE);
+                    }
+                    restoreVendorText(g);
+                    continue;
+                }
+                layoutBox(g, s);
+                styleText(s.top, Config.fontDp(), Config.scroll() && top.equals(currentLine()));
+                styleText(s.bottom, Config.fontDp() * Config.lineScale(), false);
+                if (!TextUtils.equals(String.valueOf(s.top.getText()), top)) {
+                    s.top.setText(decorate(top, true));
+                    s.top.setSelected(false);
+                    animate(s.top);
+                }
+                if (!TextUtils.equals(String.valueOf(s.bottom.getText()), bottom)) {
+                    s.bottom.setText(decorate(bottom, false));
+                    s.bottom.setSelected(false);
+                    animate(s.bottom);
+                }
+                if (fit) {
+                    fitText(s.bottom, s.width);
+                }
+                s.top.setVisibility(top.isEmpty() ? View.GONE : View.VISIBLE);
+                s.bottom.setVisibility(bottom.isEmpty() ? View.GONE : View.VISIBLE);
+                if (s.box.getVisibility() != View.VISIBLE) {
+                    s.box.setVisibility(View.VISIBLE);
+                }
+                hideVendorText(g, s);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static void layoutBox(ViewGroup g, Slot s) {
+        ViewGroup.LayoutParams raw = s.box.getLayoutParams();
+        if (!(raw instanceof LinearLayout.LayoutParams)) {
+            return;
+        }
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) raw;
+        Context ctx = g.getContext();
+        int lm = dp(ctx, 4);
+        int rm = dp(ctx, 6);
+        try {
+            int[] loc = new int[2];
+            g.getLocationOnScreen(loc);
+            int gLeft = loc[0];
+            int gRight = loc[0] + g.getWidth();
+            int holeLeft = 0;
+            int holeRight = 0;
+            WindowInsets wi = g.getRootWindowInsets();
+            DisplayCutout dc = wi == null ? null : wi.getDisplayCutout();
+            if (dc != null && !dc.getBoundingRects().isEmpty()) {
+                Rect r = dc.getBoundingRects().get(0);
+                if (r.right > r.left) {
+                    holeLeft = r.left;
+                    holeRight = r.right;
+                }
+            }
+            int cut = centerCutout(g);
+            if (cut > 0 || holeRight > holeLeft) {
+                int cx = holeRight > holeLeft
+                        ? (holeLeft + holeRight) / 2
+                        : g.getResources().getDisplayMetrics().widthPixels / 2;
+                int squareLeft = cx - cut / 2;
+                int squareRight = cx + cut / 2;
+                if (holeLeft > 0) {
+                    squareLeft = Math.min(squareLeft, holeLeft);
+                }
+                if (holeRight > holeLeft) {
+                    squareRight = Math.max(squareRight, holeRight);
+                }
+                if (isLeft(g)) {
+                    rm = Math.max(dp(ctx, 2), gRight - squareLeft + dp(ctx, 2));
+                } else {
+                    lm = Math.max(dp(ctx, 2), squareRight - gLeft + dp(ctx, Config.rightInset()));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        boolean wrap = isLeft(g) && !Config.scroll();
+        int boxW = wrap ? ViewGroup.LayoutParams.WRAP_CONTENT : boxWidthPx(g, s, lm, rm);
+        s.width = boxW > 0 ? boxW : Math.max(0, g.getWidth() - lm - rm);
+        boolean widthChanged = boxW > 0 && lp.width != boxW;
+        if (lp.leftMargin != lm || lp.rightMargin != rm || widthChanged) {
+            lp.leftMargin = lm;
+            lp.rightMargin = rm;
+            if (boxW > 0) {
+                lp.width = boxW;
+            }
+            s.box.setLayoutParams(lp);
+        }
+    }
+
+    private static int centerCutout(ViewGroup g) {
+        try {
+            Field f = null;
+            Class<?> c = g.getClass();
+            while (c != null && f == null) {
+                try {
+                    f = c.getDeclaredField("mCenterCutout");
+                } catch (Throwable ignored) {
+                }
+                c = c.getSuperclass();
+            }
+            if (f == null) {
+                return 0;
+            }
+            f.setAccessible(true);
+            Object v = f.get(g);
+            return v instanceof Integer ? (Integer) v : 0;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private static boolean isLeft(ViewGroup g) {
+        return LEFT.containsKey(g);
+    }
+
+    private static int boxWidthPx(ViewGroup g, Slot s, int lm, int rm) {
+        int gw = g.getWidth();
+        if (gw <= 0) {
+            return 0;
+        }
+        int used = 0;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (c == null || c == s.box || c.getVisibility() == View.GONE) {
+                continue;
+            }
+            used += c.getWidth();
+            ViewGroup.LayoutParams p = c.getLayoutParams();
+            if (p instanceof LinearLayout.LayoutParams) {
+                used += ((LinearLayout.LayoutParams) p).leftMargin
+                        + ((LinearLayout.LayoutParams) p).rightMargin;
+            }
+        }
+        int w = gw - used - lm - rm;
+        return Math.max(dp(g.getContext(), 32), w);
+    }
+
+    private static CharSequence decorate(String text, boolean top) {
+        if (text == null) {
+            return "";
+        }
+        if (!Config.karaoke() || !top) {
+            return text;
+        }
+        Lrc lrc = NowPlaying.lrc;
+        long pos = linePosition();
+        if (lrc == null || pos <= 0) {
+            return text;
+        }
+        int i = lrc.indexAt(pos);
+        if (i < 0 || i >= lrc.lines.length) {
+            return text;
+        }
+        Lrc.Line cur = lrc.lines[i];
+        if (cur.text == null || !cur.text.equals(text)) {
+            return text;
+        }
+        long start = cur.time;
+        long end = i + 1 < lrc.lines.length ? lrc.lines[i + 1].time : start + 4000L;
+        if (end <= start) {
+            end = start + 4000L;
+        }
+        float ratio = (pos - start) / (float) (end - start);
+        if (ratio < 0f) {
+            ratio = 0f;
+        }
+        if (ratio > 1f) {
+            ratio = 1f;
+        }
+        int n = (int) (text.length() * ratio);
+        SpannableString sp = new SpannableString(text);
+        if (n > 0 && n <= text.length()) {
+            sp.setSpan(new ForegroundColorSpan(0xFFFF8A3D), 0, n, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return sp;
+    }
+
+    private static void animate(TextView tv) {
+        int anim = Config.anim();
+        tv.animate().cancel();
+        if (anim == 0) {
+            tv.setAlpha(1f);
+            tv.setTranslationY(0f);
+            tv.setScaleX(1f);
+            tv.setScaleY(1f);
+            return;
+        }
+        float dy = 0f;
+        float scale = 1f;
+        long dur;
+        if (anim == 1) {
+            dy = 6f;
+            dur = 110L;
+        } else if (anim == 2) {
+            dy = 12f;
+            dur = 180L;
+        } else {
+            scale = 0.94f;
+            dur = 280L;
+        }
+        tv.setAlpha(0f);
+        tv.setTranslationY(dy);
+        tv.setScaleX(scale);
+        tv.setScaleY(scale);
+        tv.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                .setDuration(dur).start();
+    }
+
+    private static void hideVendorText(ViewGroup g, Slot mine) {
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (c == null || c == mine.box) {
+                continue;
+            }
+            String n = c.getClass().getSimpleName();
+            boolean isText = n.contains("TextView") || n.contains("TextSwitcher");
+            boolean isWave = n.contains("MusicWaveView");
+            if (isText) {
+                if (c.getVisibility() != View.GONE) {
+                    HIDDEN.put(c, c.getVisibility());
+                    c.setVisibility(View.GONE);
+                }
+            } else if (isWave) {
+                if (Config.wave()) {
+                    Integer old = HIDDEN.remove(c);
+                    if (old != null && c.getVisibility() == View.GONE) {
+                        c.setVisibility(old);
+                    }
+                } else if (c.getVisibility() != View.GONE) {
+                    HIDDEN.put(c, c.getVisibility());
+                    c.setVisibility(View.GONE);
+                }
+            }
+        }
+    }
+
+    private static void restoreVendorText(ViewGroup g) {
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (c == null) {
+                continue;
+            }
+            Integer old = HIDDEN.remove(c);
+            if (old != null && c.getVisibility() == View.GONE) {
+                c.setVisibility(old);
+            }
+        }
+    }
+
+    private static int widthPx() {
+        int dp = Config.width();
+        if (dp <= 0) {
+            return 0;
+        }
+        try {
+            return Math.round(dp * Resources.getSystem().getDisplayMetrics().density);
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private static String songTitle() {
+        if (NowPlaying.title != null && !NowPlaying.title.isEmpty()) {
+            return NowPlaying.title;
+        }
+        String t = Bridge.read(Bridge.K_W_TITLE);
+        return t == null ? "" : t;
+    }
+
+    private static String songArtist() {
+        if (NowPlaying.artist != null && !NowPlaying.artist.isEmpty()) {
+            return NowPlaying.artist;
+        }
+        String a = Bridge.read(Bridge.K_W_ARTIST);
+        return a == null ? "" : a;
+    }
+
+    private static long widgetPosition() {
+        long pos = Bridge.readLong(Bridge.K_W_POS);
+        long at = Bridge.readLong(Bridge.K_W_POS_AT);
+        boolean playing = Bridge.readLong(Bridge.K_W_PLAYING) == 1L;
+        if (pos < 0 || at <= 0) {
+            return -1L;
+        }
+        long age = System.currentTimeMillis() - at;
+        if (age < 0 || age > 15000L) {
+            return -1L;
+        }
+        return playing ? pos + age : pos;
+    }
+
+    private static long linePosition() {
+        long pos = widgetPosition();
+        if (pos < 0) {
+            pos = NowPlaying.position();
+        }
+        return pos;
+    }
+
+    private static String currentLine() {
+        Lrc lrc = NowPlaying.lrc;
+        long pos = linePosition();
+        if (lrc != null && pos > 0) {
+            Lrc.Line line = lrc.at(pos);
+            if (line != null && line.text != null && !line.text.isEmpty()) {
+                return line.text;
+            }
+        }
+        String live = WidgetLrc.line();
+        if (!live.isEmpty()) {
+            return live;
+        }
+        long at = Bridge.readLong(Bridge.K_WLINE_STAMP);
+        if (at > 0 && System.currentTimeMillis() - at < 8000L) {
+            String v = Bridge.read(Bridge.K_WLINE);
+            return v == null ? "" : v;
+        }
+        return "";
+    }
+
+    private static String nextLine() {
+        Lrc lrc = NowPlaying.lrc;
+        long pos = linePosition();
+        if (lrc == null || pos <= 0) {
+            return "";
+        }
+        int i = lrc.indexAt(pos);
+        if (i < 0 || i + 1 >= lrc.lines.length) {
+            return "";
+        }
+        String s = lrc.lines[i + 1].text;
+        return s == null ? "" : s;
+    }
+
+    private static void tick() {
+        try {
+            MediaController c = controller;
+            if (c != null) {
+                try {
+                    c.getPlaybackState();
+                } catch (Throwable ignored) {
+                }
+            }
+            boolean superLyric = SuperLyricSource.active();
+            if (superLyric && NowPlaying.lrc == null) {
+                Lrc cached = SuperLyricSource.cachedLrc();
+                if (cached != null) {
+                    NowPlaying.lrc = cached;
+                }
+            }
+            if (!superLyric) {
+                long stamp = Bridge.readLong(Bridge.K_LRC_STAMP);
+                long mtime = Bridge.lrcFileTime();
+                if (mtime > lrcStamp) {
+                    stamp = Math.max(stamp, mtime);
+                }
+                if (NowPlaying.lrc == null || stamp > lrcStamp) {
+                    String raw = Bridge.read(Bridge.K_LRC);
+                    if (raw.isEmpty()) {
+                        raw = Bridge.readLrcFile();
+                    }
+                    if (!raw.isEmpty()) {
+                        Lrc l = WidgetLrc.parse(raw);
+                        if (l != null) {
+                            NowPlaying.lrc = l;
+                            lrcStamp = stamp;
+                        }
+                    }
+                }
+            }
+            refresh();
+            Logx.flush();
+        } catch (Throwable t) {
+            Logx.e("island tick failed", t);
+        }
+        MAIN.postDelayed(IslandProcessHooks::tick, 500);
+    }
+
+    private static String shortOf(String s) {
+        if (s == null) {
+            return "";
+        }
+        return s.length() > 32 ? s.substring(0, 32) : s;
+    }
+}
