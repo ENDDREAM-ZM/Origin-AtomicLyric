@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Origin AtomicLyric</string>
+    <string name="app_desc">给原子岛补上歌词显示（libxposed API 102）</string>
+</resources>
