@@ -50,6 +50,35 @@ public final class NowPlaying {
         speed = ps.getPlaybackSpeed() <= 0f ? 1f : ps.getPlaybackSpeed();
     }
 
+    public static void frame(String t, String a, String al, long dur, long pos, float spd, boolean play) {
+        if (t != null && !t.isEmpty()) {
+            title = t;
+        }
+        if (a != null) {
+            artist = a;
+        }
+        if (al != null) {
+            album = al;
+        }
+        if (dur > 0) {
+            duration = dur;
+        }
+        if (pos >= 0) {
+            basePosition = pos;
+            baseRealtime = SystemClock.elapsedRealtime();
+        }
+        speed = spd <= 0f ? 1f : spd;
+        state = play ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
+    }
+
+    public static int stateCode() {
+        return state;
+    }
+
+    public static boolean known() {
+        return state != PlaybackState.STATE_NONE && state != PlaybackState.STATE_ERROR;
+    }
+
     public static boolean playing() {
         return state == PlaybackState.STATE_PLAYING;
     }

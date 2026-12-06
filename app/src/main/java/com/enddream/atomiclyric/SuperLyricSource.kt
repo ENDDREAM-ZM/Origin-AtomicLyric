@@ -5,6 +5,7 @@ import com.hchen.superlyricapi.LyricListener
 import com.hchen.superlyricapi.LyricView
 import com.hchen.superlyricapi.Receiver
 import com.hchen.superlyricapi.SuperLyric
+import com.hchen.superlyricapi.model.PlaybackState
 import com.hchen.superlyricapi.model.Stop
 
 object SuperLyricSource {
@@ -72,6 +73,28 @@ object SuperLyricSource {
     @JvmStatic
     fun cachedLrc(): Lrc? = cached
 
+    @Volatile
+    private var lastPoll = 0L
+
+    @JvmStatic
+    fun poll(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPoll < 1000L) {
+            return active()
+        }
+        lastPoll = now
+        return try {
+            if (!SuperLyric.isAvailable()) {
+                return false
+            }
+            val view = SuperLyric.receiver().latest() ?: return false
+            accept(view)
+            true
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
     @JvmStatic
     fun onTrackChanged() {
         cached = null
@@ -120,28 +143,44 @@ object SuperLyricSource {
     private fun accept(view: LyricView) {
         val doc = view.lyric
         val id = doc.id
-        if (id == lastId && cached != null) {
-            lastFrameAt = SystemClock.elapsedRealtime()
-            return
+        var lrc = cached
+        if (id != lastId || lrc == null) {
+            val src = doc.lines
+            if (src.isEmpty()) {
+                return
+            }
+            val times = LongArray(src.size)
+            val texts = arrayOfNulls<String>(src.size)
+            val trans = arrayOfNulls<String>(src.size)
+            for (i in src.indices) {
+                val line = src[i]
+                times[i] = line.start
+                texts[i] = line.text
+                trans[i] = line.translation
+            }
+            lrc = Lrc.fromLines(times, texts, trans) ?: return
+            cached = lrc
+            lastId = id
+            NowPlaying.lrc = lrc
+            Logx.i("superlyric frame " + src.size + " lines id=" + id)
         }
-        val src = doc.lines
-        if (src.isEmpty()) {
-            return
+        var pos = view.position
+        val lines = lrc.lines
+        if (pos <= 0L) {
+            val idx = view.index
+            if (idx in lines.indices) {
+                pos = lines[idx].time
+            }
         }
-        val times = LongArray(src.size)
-        val texts = arrayOfNulls<String>(src.size)
-        val trans = arrayOfNulls<String>(src.size)
-        for (i in src.indices) {
-            val line = src[i]
-            times[i] = line.start
-            texts[i] = line.text
-            trans[i] = line.translation
-        }
-        val lrc = Lrc.fromLines(times, texts, trans) ?: return
-        cached = lrc
-        lastId = id
+        NowPlaying.frame(
+            doc.title,
+            doc.artist,
+            doc.album,
+            doc.duration,
+            pos,
+            view.speed,
+            view.state == PlaybackState.PLAYING,
+        )
         lastFrameAt = SystemClock.elapsedRealtime()
-        NowPlaying.lrc = lrc
-        Logx.i("superlyric frame " + src.size + " lines id=" + id)
     }
 }

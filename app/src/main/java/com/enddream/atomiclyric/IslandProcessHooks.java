@@ -41,6 +41,10 @@ public final class IslandProcessHooks {
     private static volatile MediaController controller;
     private static volatile long lastPosLog;
     private static volatile long lrcStamp = -1L;
+    private static volatile boolean refreshing;
+    private static volatile long lastDiag;
+    private static volatile long lastDiagPos = -1L;
+    private static volatile int frozenTicks;
 
     private static final class Slot {
         final LinearLayout box;
@@ -69,6 +73,7 @@ public final class IslandProcessHooks {
         hookWidth(m, cl);
         hookTemplate(m, cl, "com.vivo.island.template.AtomMainIslandLeftTemplate", true);
         hookTemplate(m, cl, "com.vivo.island.template.AtomMainIslandRightTemplate", false);
+        hookAttachTemplates(m, cl);
         SuperLyricSource.install();
         MAIN.postDelayed(IslandProcessHooks::tick, 500);
     }
@@ -82,7 +87,10 @@ public final class IslandProcessHooks {
                 try {
                     Object self = chain.getThisObject();
                     if (self instanceof MediaController) {
-                        adopt((MediaController) self);
+                        consider((MediaController) self);
+                        if (self != controller) {
+                            return r;
+                        }
                     }
                     if (r instanceof MediaMetadata) {
                         onMetadata((MediaMetadata) r);
@@ -95,8 +103,16 @@ public final class IslandProcessHooks {
             Method getState = mc.getDeclaredMethod("getPlaybackState");
             m.hook(getState).intercept(chain -> {
                 Object r = chain.proceed();
-                if (r instanceof PlaybackState) {
-                    NowPlaying.state((PlaybackState) r);
+                try {
+                    Object self = chain.getThisObject();
+                    if (self instanceof MediaController) {
+                        consider((MediaController) self);
+                    }
+                    if (self == controller && r instanceof PlaybackState) {
+                        NowPlaying.state((PlaybackState) r);
+                    }
+                } catch (Throwable t) {
+                    Logx.e("island state", t);
                 }
                 return r;
             });
@@ -106,11 +122,44 @@ public final class IslandProcessHooks {
         }
     }
 
+    private static void consider(MediaController m) {
+        if (m == controller) {
+            return;
+        }
+        String pkg = "";
+        try {
+            pkg = m.getPackageName();
+        } catch (Throwable ignored) {
+        }
+        boolean music = Config.isMusicPackage(pkg);
+        if (controller == null) {
+            adopt(m);
+            return;
+        }
+        try {
+            if (music) {
+                String old = "";
+                try {
+                    old = controller.getPackageName();
+                } catch (Throwable ignored) {
+                }
+                if (!Config.isMusicPackage(old)) {
+                    adopt(m);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static void adopt(MediaController c) {
         if (c == controller) {
             return;
         }
         controller = c;
+        try {
+            Logx.i("controller " + c.getPackageName());
+        } catch (Throwable ignored) {
+        }
         try {
             c.registerCallback(new MediaController.Callback() {
                 @Override
@@ -170,6 +219,7 @@ public final class IslandProcessHooks {
             m.hook(fi).intercept(chain -> {
                 Object r = chain.proceed();
                 tryInject(chain.getThisObject(), left);
+                refresh();
                 return r;
             });
             inflate = true;
@@ -184,6 +234,7 @@ public final class IslandProcessHooks {
             m.hook(uv).intercept(chain -> {
                 Object r = chain.proceed();
                 tryInject(chain.getThisObject(), left);
+                refresh();
                 return r;
             });
             update = true;
@@ -192,6 +243,31 @@ public final class IslandProcessHooks {
         }
         Logx.i("template hook " + (left ? "left" : "right")
                 + " inflate=" + inflate + " update=" + update);
+    }
+
+    private static void hookAttachTemplates(XposedModule m, ClassLoader cl) {
+        try {
+            Class<?> v = Class.forName("android.view.View", false, cl);
+            Method attach = v.getDeclaredMethod("onAttachedToWindow");
+            m.hook(attach).intercept(chain -> {
+                Object r = chain.proceed();
+                try {
+                    Object self = chain.getThisObject();
+                    if (self instanceof ViewGroup) {
+                        String n = self.getClass().getName();
+                        if (n.startsWith("com.vivo.island.template.AtomMainIsland")) {
+                            tryInject(self, n.contains("Left"));
+                            refresh();
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                return r;
+            });
+            Logx.i("attach template hook ok");
+        } catch (Throwable t) {
+            Logx.w("attach template hook absent " + t);
+        }
     }
 
     private static void tryInject(Object self, boolean left) {
@@ -302,11 +378,19 @@ public final class IslandProcessHooks {
                 tv.setSelected(true);
             }
         } else {
-            if (tv.getEllipsize() != TextUtils.TruncateAt.END) {
+            if (tv.isSelected()) {
+                tv.setSelected(false);
+            }
+            if (tv.getEllipsize() != null) {
                 tv.setEllipsize(null);
                 tv.setHorizontallyScrolling(false);
-                tv.setSelected(false);
                 tv.setText(tv.getText());
+            }
+            if (tv.getScrollX() != 0) {
+                tv.scrollTo(0, 0);
+            }
+            if (tv.getTranslationX() != 0f) {
+                tv.setTranslationX(0f);
             }
         }
     }
@@ -390,10 +474,71 @@ public final class IslandProcessHooks {
     }
 
     private static boolean walkmanOf(ViewGroup g) {
-        return WALKMAN.equals(beanKeyOf(g));
+        String key = beanKeyOf(g);
+        if (WALKMAN.equals(key)) {
+            return true;
+        }
+        if (!key.isEmpty()) {
+            return false;
+        }
+        return beanSourceOf(g);
+    }
+
+    private static boolean beanSourceOf(ViewGroup g) {
+        try {
+            Object bean = beanOf(g);
+            if (bean == null) {
+                return false;
+            }
+            Class<?> c = bean.getClass();
+            for (String name : new String[]{"getSourcePackageName", "getPackageName"}) {
+                try {
+                    Object v = c.getMethod(name).invoke(bean);
+                    if (v instanceof String && Config.isMusicPackage((String) v)) {
+                        return true;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static Object beanOf(ViewGroup g) {
+        try {
+            Field f = null;
+            Class<?> c = g.getClass();
+            while (c != null && f == null) {
+                try {
+                    f = c.getDeclaredField("mAtomIslandMainBean");
+                } catch (Throwable ignored) {
+                }
+                c = c.getSuperclass();
+            }
+            if (f == null) {
+                return null;
+            }
+            f.setAccessible(true);
+            return f.get(g);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     private static void refresh() {
+        if (refreshing) {
+            return;
+        }
+        refreshing = true;
+        try {
+            refreshInner();
+        } finally {
+            refreshing = false;
+        }
+    }
+
+    private static void refreshInner() {
         String title = songTitle();
         String artist = songArtist();
         String album = NowPlaying.album == null ? "" : NowPlaying.album;
@@ -434,6 +579,12 @@ public final class IslandProcessHooks {
                     restoreVendorText(g);
                     continue;
                 }
+                if (s.box.getParent() == null) {
+                    if (!g.isAttachedToWindow()) {
+                        continue;
+                    }
+                    attach(g, s);
+                }
                 layoutBox(g, s);
                 styleText(s.top, Config.fontDp(), Config.scroll() && top.equals(currentLine()));
                 styleText(s.bottom, Config.fontDp() * Config.lineScale(), false);
@@ -456,6 +607,8 @@ public final class IslandProcessHooks {
                     s.box.setVisibility(View.VISIBLE);
                 }
                 hideVendorText(g, s);
+                ensureOnTop(g, s);
+                placeWave(g, s);
             } catch (Throwable ignored) {
             }
         }
@@ -508,6 +661,9 @@ public final class IslandProcessHooks {
         } catch (Throwable ignored) {
         }
         boolean wrap = isLeft(g) && !Config.scroll();
+        if (!isLeft(g)) {
+            lm += dp(ctx, Config.leftInset());
+        }
         int boxW = wrap ? ViewGroup.LayoutParams.WRAP_CONTENT : boxWidthPx(g, s, lm, rm);
         s.width = boxW > 0 ? boxW : Math.max(0, g.getWidth() - lm - rm);
         boolean widthChanged = boxW > 0 && lp.width != boxW;
@@ -523,8 +679,27 @@ public final class IslandProcessHooks {
 
     private static int centerCutout(ViewGroup g) {
         try {
+            Object cur = g;
+            for (int depth = 0; depth < 12 && cur != null; depth++) {
+                int v = cutoutField(cur);
+                if (v > 0) {
+                    return v;
+                }
+                if (!(cur instanceof View)) {
+                    break;
+                }
+                android.view.ViewParent p = ((View) cur).getParent();
+                cur = p instanceof View ? p : null;
+            }
+        } catch (Throwable ignored) {
+        }
+        return 0;
+    }
+
+    private static int cutoutField(Object target) {
+        try {
             Field f = null;
-            Class<?> c = g.getClass();
+            Class<?> c = target.getClass();
             while (c != null && f == null) {
                 try {
                     f = c.getDeclaredField("mCenterCutout");
@@ -536,10 +711,90 @@ public final class IslandProcessHooks {
                 return 0;
             }
             f.setAccessible(true);
-            Object v = f.get(g);
+            Object v = f.get(target);
             return v instanceof Integer ? (Integer) v : 0;
         } catch (Throwable t) {
             return 0;
+        }
+    }
+
+    private static void attach(ViewGroup g, Slot s) {
+        try {
+            Context ctx = g.getContext();
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            lp.gravity = Gravity.CENTER_VERTICAL;
+            lp.leftMargin = dp(ctx, 4);
+            lp.rightMargin = dp(ctx, 6);
+            g.addView(s.box, lp);
+            Logx.i("reattach text " + g.getClass().getSimpleName());
+        } catch (Throwable t) {
+            Logx.e("reattach text failed", t);
+        }
+    }
+
+    private static void ensureOnTop(ViewGroup g, Slot s) {
+        try {
+            int n = g.getChildCount();
+            if (n <= 0) {
+                return;
+            }
+            if (g.getChildAt(n - 1) == s.box) {
+                return;
+            }
+            if (n >= 2 && g.getChildAt(n - 2) == s.box && isWave(g.getChildAt(n - 1))) {
+                return;
+            }
+            g.removeView(s.box);
+            attach(g, s);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean isWave(View v) {
+        return v != null && v.getClass().getSimpleName().contains("MusicWaveView");
+    }
+
+    private static View findWave(ViewGroup g) {
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (isWave(c)) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    private static void placeWave(ViewGroup g, Slot s) {
+        try {
+            if (!Config.wave()) {
+                return;
+            }
+            View wave = findWave(g);
+            if (wave == null) {
+                return;
+            }
+            int n = g.getChildCount();
+            if (g.getChildAt(n - 1) != wave) {
+                ViewGroup.LayoutParams lp = wave.getLayoutParams();
+                g.removeView(wave);
+                if (lp != null) {
+                    g.addView(wave, lp);
+                } else {
+                    g.addView(wave);
+                }
+            }
+            int wi = g.indexOfChild(wave);
+            if (wi > 0 && g.getChildAt(wi - 1) != s.box) {
+                ViewGroup.LayoutParams blp = s.box.getLayoutParams();
+                g.removeView(s.box);
+                if (blp != null) {
+                    g.addView(s.box, wi, blp);
+                } else {
+                    g.addView(s.box, wi);
+                }
+            }
+        } catch (Throwable ignored) {
         }
     }
 
@@ -724,6 +979,15 @@ public final class IslandProcessHooks {
     }
 
     private static long linePosition() {
+        if (SuperLyricSource.active()) {
+            long p = NowPlaying.position();
+            if (p > 0) {
+                return p;
+            }
+        }
+        if (NowPlaying.known() && frozenTicks < 8) {
+            return NowPlaying.position();
+        }
         long pos = widgetPosition();
         if (pos < 0) {
             pos = NowPlaying.position();
@@ -734,7 +998,7 @@ public final class IslandProcessHooks {
     private static String currentLine() {
         Lrc lrc = NowPlaying.lrc;
         long pos = linePosition();
-        if (lrc != null && pos > 0) {
+        if (lrc != null && pos >= 0) {
             Lrc.Line line = lrc.at(pos);
             if (line != null && line.text != null && !line.text.isEmpty()) {
                 return line.text;
@@ -776,6 +1040,9 @@ public final class IslandProcessHooks {
                 }
             }
             boolean superLyric = SuperLyricSource.active();
+            if (!superLyric) {
+                superLyric = SuperLyricSource.poll();
+            }
             if (superLyric && NowPlaying.lrc == null) {
                 Lrc cached = SuperLyricSource.cachedLrc();
                 if (cached != null) {
@@ -803,11 +1070,40 @@ public final class IslandProcessHooks {
                 }
             }
             refresh();
+            diag();
             Logx.flush();
         } catch (Throwable t) {
             Logx.e("island tick failed", t);
         }
         MAIN.postDelayed(IslandProcessHooks::tick, 500);
+    }
+
+    private static void diag() {
+        long now = System.currentTimeMillis();
+        long pos = NowPlaying.position();
+        if (NowPlaying.stateCode() == PlaybackState.STATE_PLAYING) {
+            if (pos == lastDiagPos) {
+                frozenTicks++;
+            } else {
+                frozenTicks = 0;
+            }
+        }
+        lastDiagPos = pos;
+        if (now - lastDiag < 10000L) {
+            return;
+        }
+        lastDiag = now;
+        String ctl = "";
+        try {
+            MediaController c = controller;
+            ctl = c == null ? "none" : c.getPackageName();
+        } catch (Throwable ignored) {
+        }
+        Lrc lrc = NowPlaying.lrc;
+        Logx.i("diag pos=" + pos + " state=" + NowPlaying.stateCode() + " frozen=" + frozenTicks
+                + " lrc=" + (lrc == null ? 0 : lrc.lines.length)
+                + " line=" + shortOf(currentLine()) + " title=" + shortOf(NowPlaying.title)
+                + " ctl=" + ctl + " slots=" + LEFT.size() + "/" + RIGHT.size());
     }
 
     private static String shortOf(String s) {

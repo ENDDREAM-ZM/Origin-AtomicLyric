@@ -51,12 +51,8 @@ public class ModuleEntry extends XposedModule {
     private void install(String pkg, ClassLoader cl) {
         try {
             if ("com.vivo.systemuiplugin".equals(pkg)) {
-                if (!processName().endsWith(":island")) {
-                    Logx.i("skip non-island process " + processName());
-                    Logx.flush();
-                    return;
-                }
                 Logx.setChannel("i");
+                Logx.i("island process " + processName());
                 IslandProcessHooks.install(this, cl);
             } else if ("com.vivo.musicwidgetmix".equals(pkg)) {
                 Logx.setChannel("w");

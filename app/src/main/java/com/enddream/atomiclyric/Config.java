@@ -31,6 +31,7 @@ public final class Config {
     public static final String KEY_STOP_END = "atomiclyric_scroll_stop_end";
     public static final String KEY_TRANS = "atomiclyric_trans";
     public static final String KEY_RIGHT_INSET = "atomiclyric_right_inset";
+    public static final String KEY_LEFT_INSET = "atomiclyric_left_inset";
 
     private Config() {
     }
@@ -138,6 +139,11 @@ public final class Config {
         if (hit != null && now - hit[1] < 1500L) {
             return (int) hit[0];
         }
+        Integer file = fileCfg().get(key);
+        if (file != null) {
+            CACHE.put(key, new long[]{file, now});
+            return file;
+        }
         android.content.SharedPreferences rp = REMOTE;
         if (rp != null) {
             try {
@@ -148,11 +154,6 @@ public final class Config {
                 }
             } catch (Throwable ignored) {
             }
-        }
-        Integer file = fileCfg().get(key);
-        if (file != null) {
-            CACHE.put(key, new long[]{file, now});
-            return file;
         }
         ContentResolver cr = resolver();
         if (cr == null) {
@@ -176,6 +177,18 @@ public final class Config {
         } catch (Throwable t) {
             return def;
         }
+    }
+
+    public static boolean isMusicPackage(String pkg) {
+        return "com.netease.cloudmusic".equals(pkg)
+                || "com.tencent.qqmusic".equals(pkg)
+                || "com.kugou.android".equals(pkg)
+                || "com.vivo.musicwidgetmix".equals(pkg)
+                || "com.android.mediacenter".equals(pkg)
+                || "com.bbk.iqoo.music".equals(pkg)
+                || "com.kuwo.kwmusic".equals(pkg)
+                || "cn.kuwo.player".equals(pkg)
+                || "com.ximalaya.ting.android".equals(pkg);
     }
 
     public static boolean enabled() {
@@ -237,7 +250,7 @@ public final class Config {
     }
 
     public static boolean wave() {
-        return getInt(KEY_WAVE, 0) == 1;
+        return getInt(KEY_WAVE, 1) == 1;
     }
 
     public static int fontDp() {
@@ -267,7 +280,7 @@ public final class Config {
     }
 
     public static boolean scroll() {
-        return getInt(KEY_SCROLL, 0) == 1;
+        return getInt(KEY_SCROLL, 1) == 1;
     }
 
     public static int width() {
@@ -295,7 +308,7 @@ public final class Config {
     }
 
     public static int anim() {
-        return getInt(KEY_ANIM, 1);
+        return getInt(KEY_ANIM, 3);
     }
 
     public static int speed() {
@@ -354,6 +367,17 @@ public final class Config {
         }
         if (v > 24) {
             v = 24;
+        }
+        return v;
+    }
+
+    public static int leftInset() {
+        int v = getInt(KEY_LEFT_INSET, 0);
+        if (v < 0) {
+            v = 0;
+        }
+        if (v > 32) {
+            v = 32;
         }
         return v;
     }

@@ -21,18 +21,21 @@ public final class RestartHelper {
 
     public static final String ISLAND = "com.android.systemui:island";
 
+    public static final String[] MUSIC = {
+            "com.netease.cloudmusic",
+            "com.tencent.qqmusic",
+            "com.kugou.android",
+            "com.android.mediacenter",
+            "com.bbk.iqoo.music",
+            "cn.kuwo.player",
+            "com.kuwo.kwmusic",
+            "com.ximalaya.ting.android",
+    };
+
     public static String restartIsland() {
         StringBuilder sb = new StringBuilder();
         sb.append(exec("pkill -f " + ISLAND));
         sb.append(exec("pkill -f com.vivo.systemuiplugin"));
-        return sb.toString().trim();
-    }
-
-    public static String restartSystemUi() {
-        StringBuilder sb = new StringBuilder();
-        sb.append(exec("pkill -f com.vivo.systemuiplugin"));
-        sb.append(exec("pkill -f " + SYSTEM_UI));
-        sb.append(exec("killall " + SYSTEM_UI));
         return sb.toString().trim();
     }
 
@@ -43,7 +46,7 @@ public final class RestartHelper {
     public static List<String> installedMusicApps(Context ctx) {
         List<String> out = new ArrayList<>();
         PackageManager pm = ctx.getPackageManager();
-        for (String pkg : new String[]{"com.netease.cloudmusic", "com.tencent.qqmusic", "com.kugou.android"}) {
+        for (String pkg : MUSIC) {
             try {
                 ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
                 if (ai != null) {

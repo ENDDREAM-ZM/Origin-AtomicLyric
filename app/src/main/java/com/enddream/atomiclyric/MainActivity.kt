@@ -290,11 +290,7 @@ private fun App(ui: UiState) {
             val title = when (sub) {
                 "theme" -> "主题设置"
                 "log" -> "查看日志"
-                "island" -> "原子岛"
-                "style" -> "文字样式"
-                "scroll" -> "滚动显示"
-                "anim" -> "歌词切换动画"
-                "lyrics" -> "歌词设置"
+                "lyrics" -> "歌词源设置"
                 else -> when (tab) {
                     1 -> "原子岛"
                     2 -> "设置"
@@ -317,6 +313,7 @@ private fun App(ui: UiState) {
             } else {
                 Modifier.fillMaxWidth()
             }
+            key(sub) {
             Box(barModifier) {
             if (sub.isEmpty()) {
                 TopAppBar(
@@ -345,6 +342,7 @@ private fun App(ui: UiState) {
             }
             }
             }
+            }
         },
     ) { padding ->
         val contentPadding = if (sub.isEmpty() && tab == 3) {
@@ -366,7 +364,7 @@ private fun App(ui: UiState) {
                 ) { page ->
                     when (page) {
                         0 -> HomePage(ui) { sub = it }
-                        1 -> IslandPage(ui) { sub = it }
+                        1 -> IslandPage(ui)
                         2 -> SettingsPage(ui, onOpenTheme = { sub = "theme" }, onOpenLog = { sub = "log" })
                         else -> AboutPage(ui)
                     }
@@ -375,15 +373,13 @@ private fun App(ui: UiState) {
                 Box(
                     Modifier
                         .fillMaxSize()
-
+                        .then(
+                            if (glassActive) Modifier.layerBackdrop(backdrop) else Modifier
+                        )
                 ) {
                     key(sub) {
                         when (sub) {
                             "theme" -> ThemePage(ui)
-                            "island" -> IslandSubPage(ui)
-                            "style" -> StyleSubPage(ui)
-                            "scroll" -> ScrollSubPage(ui)
-                            "anim" -> AnimSubPage(ui)
                             "lyrics" -> LyricSourcePage(ui)
                             else -> LogPage(ui)
                         }
@@ -575,7 +571,7 @@ private fun HomePage(ui: UiState, onOpen: (String) -> Unit) {
                 Text("使用说明", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "在 LSPosed 中启用 Origin AtomicLyric，然后点击右上角重启一次原子岛组件后即可正常使用。\n“原子岛”页面中的所有设置调整后都无需重启原子岛组件，修改即时生效。\n歌词来自 SuperLyric，需在 LSPosed 中同时启用 SuperLyric 模块。",
+                    text = "在 LSPosed 中启用 Origin AtomicLyric，然后点击右上角重启一次原子岛组件后即可正常使用。\n“原子岛”页面中的所有设置调整后都无需重启原子岛组件，修改即时生效。\n歌词源可在「歌词源设置」中查看，并在 LSPosed 中同时启用对应模块。",
                     fontSize = 13.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -653,57 +649,7 @@ private fun LyricSourcePage(ui: UiState) {
 }
 
 @Composable
-private fun IslandPage(ui: UiState, onOpen: (String) -> Unit) {
-    val context = LocalContext.current
-    val cr = context.contentResolver
-    fun putQ(key: String, value: Int) {
-        try {
-            putCfg(cr, key, value)
-            putCfg(cr, Config.KEY_MODE_VER, 2)
-        } catch (_: Throwable) {
-        }
-    }
-    fun put(key: String, value: Int) {
-        putQ(key, value)
-        ui.bump()
-    }
-    PageColumn(ui, bottomSpace = 120.dp) {
-        SmallTitle("模块")
-        Card {
-            SwitchPreference(
-                checked = Config.enabled(),
-                onCheckedChange = { put(Config.KEY_ENABLED, if (it) 1 else 0) },
-                title = "启用模块",
-            )
-        }
-        SmallTitle("自定义配置")
-        Card {
-            ArrowPreference(
-                title = "原子岛",
-                summary = modeName(Config.leftMode()) + " / " + modeName(Config.rightMode()),
-                onClick = { onOpen("island") },
-            )
-            ArrowPreference(
-                title = "文字样式",
-                summary = Config.fontDp().toString() + "dp · " + (Config.scalePct()).toString() + "%",
-                onClick = { onOpen("style") },
-            )
-            ArrowPreference(
-                title = "滚动显示",
-                summary = if (Config.scroll()) "已开启" else "已关闭",
-                onClick = { onOpen("scroll") },
-            )
-            ArrowPreference(
-                title = "歌词切换动画",
-                summary = animName(Config.anim()),
-                onClick = { onOpen("anim") },
-            )
-        }
-    }
-}
-
-@Composable
-private fun IslandSubPage(ui: UiState) {
+private fun IslandPage(ui: UiState) {
     val context = LocalContext.current
     val cr = context.contentResolver
     var dialog by remember { mutableIntStateOf(0) }
@@ -715,7 +661,17 @@ private fun IslandSubPage(ui: UiState) {
         }
         ui.bump()
     }
-    PageColumn(ui) {
+    PageColumn(ui, bottomSpace = 120.dp) {
+        SmallTitle("模块")
+        Card {
+            SwitchPreference(
+                checked = Config.enabled(),
+                onCheckedChange = { put(Config.KEY_ENABLED, if (it) 1 else 0) },
+                title = "启用模块",
+            )
+        }
+
+        SmallTitle("原子岛")
         Card {
             ArrowPreference(
                 title = "左侧显示",
@@ -738,32 +694,16 @@ private fun IslandSubPage(ui: UiState) {
                 onCheckedChange = { put(Config.KEY_WAVE, if (it) 1 else 0) },
                 title = "音乐波形",
             )
+            SliderRow(
+                title = "首字偏移",
+                value = Config.leftInset().toFloat(),
+                range = 0f..24f,
+                steps = 24,
+                defaultValue = 0f,
+                format = { it.toInt().toString() + "dp" },
+            ) { putCfg(cr, Config.KEY_LEFT_INSET, it.toInt()) }
         }
-    }
-    if (dialog != 0) {
-        ModeDialog(
-            left = dialog == 1,
-            current = if (dialog == 1) Config.leftMode() else Config.rightMode(),
-            onDismiss = { dialog = 0 },
-            onPick = {
-                put(if (dialog == 1) Config.KEY_LEFT else Config.KEY_RIGHT, it)
-                dialog = 0
-            },
-        )
-    }
-}
 
-@Composable
-private fun StyleSubPage(ui: UiState) {
-    val cr = LocalContext.current.contentResolver
-    fun put(key: String, value: Int) {
-        try {
-            putCfg(cr, key, value)
-        } catch (_: Throwable) {
-        }
-        ui.bump()
-    }
-    PageColumn(ui) {
         SmallTitle("文字样式")
         Card {
             SliderRow(
@@ -808,20 +748,7 @@ private fun StyleSubPage(ui: UiState) {
                 },
             ) { putCfg(cr, Config.KEY_WEIGHT, it.toInt()) }
         }
-    }
-}
 
-@Composable
-private fun ScrollSubPage(ui: UiState) {
-    val cr = LocalContext.current.contentResolver
-    fun put(key: String, value: Int) {
-        try {
-            putCfg(cr, key, value)
-        } catch (_: Throwable) {
-        }
-        ui.bump()
-    }
-    PageColumn(ui) {
         SmallTitle("滚动显示")
         Card {
             SwitchPreference(
@@ -830,48 +757,8 @@ private fun ScrollSubPage(ui: UiState) {
                 title = "歌词滚动",
                 summary = "关闭后超出部分直接裁掉",
             )
-            SliderRow(
-                title = "滚动速度",
-                value = Config.speed().toFloat(),
-                range = 10f..120f,
-                steps = 110,
-                defaultValue = 30f,
-                format = { it.toInt().toString() },
-            ) { putCfg(cr, Config.KEY_SPEED, it.toInt()) }
-            SliderRow(
-                title = "初始滚动延迟",
-                value = Config.delayMs().toFloat(),
-                range = 0f..5000f,
-                steps = 50,
-                defaultValue = 1500f,
-                format = { it.toInt().toString() + "ms" },
-            ) { putCfg(cr, Config.KEY_DELAY, it.toInt()) }
-            SwitchPreference(
-                checked = Config.loop(),
-                onCheckedChange = { put(Config.KEY_LOOP, if (it) 1 else 0) },
-                title = "无限循环",
-            )
-            SliderRow(
-                title = "循环间隔",
-                value = Config.loopGap().toFloat(),
-                range = 0f..5000f,
-                steps = 50,
-                defaultValue = 1000f,
-                format = { it.toInt().toString() + "ms" },
-            ) { putCfg(cr, Config.KEY_LOOP_GAP, it.toInt()) }
-            SwitchPreference(
-                checked = Config.stopAtEnd(),
-                onCheckedChange = { put(Config.KEY_STOP_END, if (it) 1 else 0) },
-                title = "结束时在末尾停止",
-            )
         }
-    }
-}
 
-@Composable
-private fun AnimSubPage(ui: UiState) {
-    val cr = LocalContext.current.contentResolver
-    PageColumn(ui) {
         SmallTitle("歌词切换动画")
         Card {
             animList().forEachIndexed { i, name ->
@@ -900,6 +787,17 @@ private fun AnimSubPage(ui: UiState) {
                 }
             }
         }
+    }
+    if (dialog != 0) {
+        ModeDialog(
+            left = dialog == 1,
+            current = if (dialog == 1) Config.leftMode() else Config.rightMode(),
+            onDismiss = { dialog = 0 },
+            onPick = {
+                put(if (dialog == 1) Config.KEY_LEFT else Config.KEY_RIGHT, it)
+                dialog = 0
+            },
+        )
     }
 }
 
