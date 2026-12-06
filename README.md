@@ -71,7 +71,7 @@ Origin AtomicLyric 是面向 **vivo OriginOS 原子岛** 的 LSPosed 模块。�
 
 ## 兼容性
 
-- 系统：OriginOS 5/6/7
+- 系统：OriginOS 5/6/7 (OS 5/7未经测试)
 - 架构：arm64-v8a
 - 支持：Android 15 及以上
 - 框架：LSPosed / libxposed API 102
