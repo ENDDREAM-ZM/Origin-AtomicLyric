@@ -1,3 +1,15 @@
+# Origin AtomicLyric — Maintenance Discontinued
+
+> Due to limited time for personal matters, development and maintenance of this module are discontinued effective immediately. No further issue reports or compatibility requests will be accepted.
+>
+> This is an LSPosed module. Its source code is fully available on GitHub under GPL-3.0. Anyone is free to fetch, modify, build and redistribute it; further use and maintenance are the responsibility of the user.
+>
+> Thank you for the feedback and support during its lifetime.
+>
+> —— ENDDREAM
+
+---
+
 <p align="center">
   <a href="README.md">简体中文</a> · <strong>English</strong>
 </p>

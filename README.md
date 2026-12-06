@@ -1,3 +1,15 @@
+# Origin AtomicLyric 停止维护说明
+
+> 因个人事务繁忙，精力有限，即日起停止本模块的开发与维护，不再接受任何问题反馈与适配请求。
+>
+> 本项目为 LSPosed 模块，源码以 GPL-3.0 在 GitHub 上完整公开，允许任何人自由拉取、修改、构建及再分发，后续使用与维护由使用者自行负责。
+>
+> 感谢各位在使用期间给予的反馈与支持。
+>
+> —— ENDDREAM
+
+---
+
 <p align="center">
   <strong>简体中文</strong> · <a href="README.en.md">English</a>
 </p>
