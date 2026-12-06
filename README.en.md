@@ -5,8 +5,6 @@
 > This is an LSPosed module. Its source code is fully available on GitHub under GPL-3.0. Anyone is free to fetch, modify, build and redistribute it; further use and maintenance are the responsibility of the user.
 >
 > Thank you for the feedback and support during its lifetime.
->
-> —— ENDDREAM
 
 ---
 
