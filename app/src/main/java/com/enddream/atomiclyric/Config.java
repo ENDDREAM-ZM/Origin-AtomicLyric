@@ -183,12 +183,12 @@ public final class Config {
         return "com.netease.cloudmusic".equals(pkg)
                 || "com.tencent.qqmusic".equals(pkg)
                 || "com.kugou.android".equals(pkg)
+                || "com.kugou.android.lite".equals(pkg)
                 || "com.vivo.musicwidgetmix".equals(pkg)
                 || "com.android.mediacenter".equals(pkg)
                 || "com.bbk.iqoo.music".equals(pkg)
                 || "com.kuwo.kwmusic".equals(pkg)
-                || "cn.kuwo.player".equals(pkg)
-                || "com.ximalaya.ting.android".equals(pkg);
+                || "cn.kuwo.player".equals(pkg);
     }
 
     public static boolean enabled() {

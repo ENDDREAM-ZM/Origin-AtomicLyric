@@ -57,6 +57,11 @@ public class ModuleEntry extends XposedModule {
             } else if ("com.vivo.musicwidgetmix".equals(pkg)) {
                 Logx.setChannel("w");
                 WidgetLrc.install(this, cl);
+            } else if (Config.isMusicPackage(pkg)
+                    && !"com.vivo.musicwidgetmix".equals(pkg)) {
+                Logx.setChannel("k");
+                Logx.i("music process " + pkg + " " + processName());
+                Hooks.install(this, cl, pkg);
             }
         } catch (Throwable t) {
             Logx.e("install failed " + pkg, t);

@@ -25,11 +25,11 @@ public final class RestartHelper {
             "com.netease.cloudmusic",
             "com.tencent.qqmusic",
             "com.kugou.android",
+            "com.kugou.android.lite",
             "com.android.mediacenter",
             "com.bbk.iqoo.music",
             "cn.kuwo.player",
             "com.kuwo.kwmusic",
-            "com.ximalaya.ting.android",
     };
 
     public static String restartIsland() {

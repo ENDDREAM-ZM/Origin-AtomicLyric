@@ -45,6 +45,15 @@ public final class IslandProcessHooks {
     private static volatile long lastDiag;
     private static volatile long lastDiagPos = -1L;
     private static volatile int frozenTicks;
+    private static volatile Context APP;
+
+    private static final class Good {
+        volatile String title = "";
+        volatile String artist = "";
+        volatile String pkg = "";
+    }
+
+    private static final Good GOOD = new Good();
 
     private static final class Slot {
         final LinearLayout box;
@@ -286,6 +295,10 @@ public final class IslandProcessHooks {
             return;
         }
         Context ctx = g.getContext();
+        if (ctx != null) {
+            APP = ctx.getApplicationContext() == null ? ctx : ctx.getApplicationContext();
+            MetaBus.register(APP);
+        }
         if (ctx == null || !(g instanceof LinearLayout)) {
             return;
         }
@@ -539,11 +552,39 @@ public final class IslandProcessHooks {
     }
 
     private static void refreshInner() {
-        String title = songTitle();
-        String artist = songArtist();
-        String album = NowPlaying.album == null ? "" : NowPlaying.album;
+        if (TextUtils.isEmpty(NowPlaying.title) && TextUtils.isEmpty(NowPlaying.artist)
+                && currentLine().isEmpty() && !MetaBus.fresh()) {
+            Dump.line("idle hide");
+            apply(LEFT, "", "", false, true);
+            apply(RIGHT, "", "", false, false);
+            return;
+        }
         String line = currentLine();
         String next = nextLine();
+        String pkg = activePackage();
+        if (!pkg.equals(GOOD.pkg)) {
+            GOOD.pkg = pkg;
+            GOOD.title = "";
+            GOOD.artist = "";
+        }
+        String live = MetaBus.title();
+        String artist = MetaBus.artist();
+        String title = live.isEmpty() ? SessionProbe.probe(APP, songTitle()) : live;
+        if (artist.isEmpty()) {
+            artist = songArtist();
+        }
+        if (isLyricText(title, line, next)) {
+            Dump.line("title is lyric, drop [" + shortOf(title) + "]");
+            title = "";
+        }
+        if (title.isEmpty()) {
+            title = GOOD.title;
+            artist = artist.isEmpty() ? GOOD.artist : artist;
+        } else if (!title.equals(GOOD.title)) {
+            GOOD.title = title;
+            GOOD.artist = artist;
+        }
+        String album = NowPlaying.album == null ? "" : NowPlaying.album;
         boolean on = Config.enabled() && (!line.isEmpty() || !title.isEmpty());
         String[] l;
         if (Config.mode() == 1) {
@@ -560,6 +601,54 @@ public final class IslandProcessHooks {
             Logx.d("pos line=" + shortOf(line) + " next=" + shortOf(next)
                     + " title=" + shortOf(title) + " on=" + on
                     + " l=" + LEFT.size() + " r=" + RIGHT.size());
+            Dump.line("refresh on=" + on + " title=[" + shortOf(title) + "] artist=["
+                    + shortOf(artist) + "] line=[" + shortOf(line) + "] l=" + LEFT.size()
+                    + " r=" + RIGHT.size() + " vendorL=" + vendorTexts(LEFT)
+                    + " vendorR=" + vendorTexts(RIGHT));
+        }
+    }
+
+    private static String vendorTexts(Map<ViewGroup, Slot> map) {
+        StringBuilder sb = new StringBuilder("[");
+        int n = 0;
+        for (Map.Entry<ViewGroup, Slot> e : map.entrySet()) {
+            ViewGroup g = e.getKey();
+            if (g == null) {
+                continue;
+            }
+            sb.append(g.isAttachedToWindow() ? "A:" : "D:");
+            collectViews(g, sb, 0);
+            sb.append("S=").append(shortOf(String.valueOf(e.getValue().top.getText())))
+                    .append('/').append(shortOf(String.valueOf(e.getValue().bottom.getText())));
+            sb.append('|');
+            if (++n >= 2) {
+                break;
+            }
+        }
+        return sb.append(']').toString();
+    }
+
+    private static void collectViews(View v, StringBuilder sb, int depth) {
+        if (v == null || depth > 6) {
+            return;
+        }
+        if (v instanceof TextView) {
+            CharSequence t = ((TextView) v).getText();
+            String s = t == null ? "" : t.toString();
+            if (s.length() > 40) {
+                s = s.substring(0, 40);
+            }
+            sb.append('{').append(v.getClass().getSimpleName())
+                    .append(v.getVisibility() == View.VISIBLE ? "v" : "h")
+                    .append('=').append(s).append('}');
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            int cnt = Math.min(g.getChildCount(), 12);
+            for (int i = 0; i < cnt; i++) {
+                collectViews(g.getChildAt(i), sb, depth + 1);
+            }
         }
     }
 
@@ -962,6 +1051,43 @@ public final class IslandProcessHooks {
         }
         String a = Bridge.read(Bridge.K_W_ARTIST);
         return a == null ? "" : a;
+    }
+
+    private static String activePackage() {
+        MediaController c = controller;
+        if (c != null) {
+            try {
+                String p = c.getPackageName();
+                if (p != null && !p.isEmpty()) {
+                    return p;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return NowPlaying.pkg == null ? "" : NowPlaying.pkg;
+    }
+
+    private static boolean isLyricText(String t, String line, String next) {
+        if (t == null || t.isEmpty()) {
+            return false;
+        }
+        String s = t.trim();
+        if (s.isEmpty()) {
+            return false;
+        }
+        if (s.equals(line.trim()) || s.equals(next.trim())) {
+            return true;
+        }
+        Lrc lrc = NowPlaying.lrc;
+        if (lrc == null || lrc.lines == null) {
+            return false;
+        }
+        for (Lrc.Line l : lrc.lines) {
+            if (l != null && l.text != null && s.equals(l.text.trim())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static long widgetPosition() {
