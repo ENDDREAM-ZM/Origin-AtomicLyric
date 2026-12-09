@@ -1378,6 +1378,7 @@ private fun AboutPage(ui: UiState) {
         Triple("libxposed API", "102.0.0", "https://github.com/libxposed/api"),
         Triple("libxposed Service", "102.0.0", "https://github.com/libxposed/service"),
         Triple("SuperLyricApi", "4.0", "https://github.com/HChenX/SuperLyricApi"),
+        Triple("KernelSU", "main", "https://github.com/tiann/KernelSU"),
         Triple("Kotlin", "2.3.21", "https://kotlinlang.org"),
         Triple("Android Gradle Plugin", "9.5.0", "https://developer.android.com/build"),
         Triple("Gradle", "9.8.2", "https://gradle.org"),

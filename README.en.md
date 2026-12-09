@@ -114,6 +114,7 @@ Without that file the release build falls back to the debug signature.
 - [libxposed](https://github.com/libxposed/api) — module API and framework service
 - [SuperLyric](https://github.com/HChenX/SuperLyric) / [SuperLyricApi](https://github.com/HChenX/SuperLyricApi) — lyric publishing and Binder API
 - [Miuix](https://github.com/miuix-kotlin-multiplatform/miuix) — UI components
+- [KernelSU](https://github.com/tiann/KernelSU) — glass animation, drag interaction and floating bar implementation reference
 - [Jetpack Compose](https://developer.android.com/jetpack/compose) — UI toolkit
 - [HyperIsland](https://github.com/1812z/HyperIsland) — colour palettes and implementation reference for the about page gradient
 

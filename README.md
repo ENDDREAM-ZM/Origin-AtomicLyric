@@ -114,6 +114,7 @@ keyPassword=…
 - [libxposed](https://github.com/libxposed/api)：模块 API 与框架服务
 - [SuperLyric](https://github.com/HChenX/SuperLyric) / [SuperLyricApi](https://github.com/HChenX/SuperLyricApi)：歌词发布与 Binder 接口
 - [Miuix](https://github.com/miuix-kotlin-multiplatform/miuix)：界面组件
+- [KernelSU](https://github.com/tiann/KernelSU)：玻璃动画、拖动交互与浮动条的实现来源
 - [Jetpack Compose](https://developer.android.com/jetpack/compose)：界面框架
 - [HyperIsland](https://github.com/1812z/HyperIsland)：关于页彩色渐变背景的配色与实现参考
 
