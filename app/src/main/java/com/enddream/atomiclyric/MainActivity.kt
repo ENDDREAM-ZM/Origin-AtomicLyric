@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1360,6 +1361,7 @@ private fun AboutPage(ui: UiState) {
     val cs = MiuixTheme.colorScheme
     val dark = isSystemInDarkTheme()
     var avatar by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var showLicense by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         avatar = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             loadBitmap("https://github.com/ENDDREAM-ZM.png?size=200")
@@ -1474,11 +1476,18 @@ private fun AboutPage(ui: UiState) {
 
             SmallTitle("项目")
             Card {
-                ArrowPreference(
-                    title = "项目地址",
-                    summary = "github.com/ENDDREAM-ZM/Origin-AtomicLyric",
-                    onClick = { openUrl(context, repoUrl) },
-                )
+                Column {
+                    ArrowPreference(
+                        title = "项目地址",
+                        summary = "github.com/ENDDREAM-ZM/Origin-AtomicLyric",
+                        onClick = { openUrl(context, repoUrl) },
+                    )
+                    ArrowPreference(
+                        title = "开源许可",
+                        summary = "GPL-3.0 · 点击查看全文",
+                        onClick = { showLicense = true },
+                    )
+                }
             }
 
             SmallTitle("引用")
@@ -1492,6 +1501,31 @@ private fun AboutPage(ui: UiState) {
                 }
             }
             Spacer(Modifier.height(120.dp))
+        }
+    }
+
+    WindowDialog(
+        show = showLicense,
+        title = "GNU General Public License v3.0",
+        onDismissRequest = { showLicense = false },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+        ) {
+            Text(
+                text = remember {
+                    runCatching {
+                        context.resources.openRawResource(R.raw.gpl3)
+                            .bufferedReader().use { it.readText() }
+                    }.getOrDefault("")
+                },
+                fontSize = 11.sp,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            )
         }
     }
 }
